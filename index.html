@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101820">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Falkirk Trains">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <title>Falkirk High · Live Trains</title>
+  <style>
+    :root{color-scheme:dark;--bg:#101820;--panel:#192630;--panel2:#22323e;--muted:#9eacb8;--text:#f4f7fa;--lime:#c8f169;--amber:#ffd166;--red:#ff7777;--line:#344653}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -15%,#263b49 0%,var(--bg) 55%);color:var(--text);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh;padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom))}
+    .wrap{max-width:680px;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;padding:22px 2px 18px}.brand{font-size:12px;letter-spacing:.17em;color:var(--lime);font-weight:800;text-transform:uppercase}.live{font-size:12px;color:var(--lime);display:flex;align-items:center;gap:7px}.dot{width:8px;height:8px;background:var(--lime);border-radius:50%;box-shadow:0 0 12px #c8f169}
+    h1{font-size:clamp(30px,8vw,42px);line-height:1.02;margin:5px 0 7px;letter-spacing:-.04em}.sub{color:var(--muted);font-size:14px}.station{padding:10px 2px 22px}.station-code{display:inline-block;margin-top:13px;border:1px solid #52616b;border-radius:6px;padding:4px 8px;font:700 11px ui-monospace,monospace;letter-spacing:.1em;color:#dce5eb}
+    .tabs{display:grid;grid-template-columns:1fr 1fr;background:#0c1319;padding:5px;border-radius:13px;margin:0 0 14px}.tab{border:0;background:transparent;color:var(--muted);font-size:15px;font-weight:750;padding:13px;border-radius:9px}.tab.active{background:var(--lime);color:#14200d}
+    .toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 2px 10px}.updated{font-size:12px;color:var(--muted)}.refresh{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:9px;padding:9px 12px;font-weight:650}
+    .board{background:var(--panel);border:1px solid var(--line);border-radius:15px;overflow:hidden;box-shadow:0 16px 45px #0003}.board-head{display:grid;grid-template-columns:1fr 70px 72px;gap:8px;padding:12px 14px;background:#22323e;color:#b9c7d0;font-size:10px;letter-spacing:.12em;text-transform:uppercase;font-weight:800}.row{display:grid;grid-template-columns:1fr 70px 72px;gap:8px;padding:15px 14px;border-top:1px solid var(--line);align-items:center}.destination{font-size:17px;font-weight:780;line-height:1.15}.via{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.35}.time{text-align:right;font-variant-numeric:tabular-nums;font-size:18px;font-weight:800}.platform{text-align:right;font-size:14px;font-weight:800}.status{display:inline-block;margin-top:6px;font-size:11px;font-weight:750;color:var(--lime)}.status.late{color:var(--amber)}.status.bad{color:var(--red)}.empty,.message{padding:28px 18px;text-align:center;color:var(--muted);line-height:1.5}.message strong{display:block;color:var(--text);margin-bottom:6px}.foot{font-size:11px;color:#84939e;line-height:1.5;padding:15px 3px}.foot a{color:#c8f169}.skeleton{height:76px;border-top:1px solid var(--line);background:linear-gradient(90deg,#192630,#263743,#192630);background-size:200% 100%;animation:shine 1.5s infinite}@keyframes shine{to{background-position:-200% 0}}button{cursor:pointer}
+    @media(min-width:560px){body{padding-left:24px;padding-right:24px}.row{padding:17px 18px}.board-head{padding:13px 18px}}
+  </style>
+</head>
+<body>
+<main class="wrap">
+  <header class="top"><div class="brand">Your local rail board</div><div class="live"><span class="dot"></span> LIVE DATA</div></header>
+  <section class="station">
+    <h1>Falkirk High</h1>
+    <div class="sub">Live train arrivals &amp; departures</div>
+    <span class="station-code">STATION · FKK</span>
+  </section>
+  <nav class="tabs" aria-label="Train board">
+    <button class="tab active" id="departuresTab" aria-selected="true">Departures</button>
+    <button class="tab" id="arrivalsTab" aria-selected="false">Arrivals</button>
+  </nav>
+  <div class="toolbar"><div class="updated" id="updated">Connecting to live train data…</div><button class="refresh" id="refresh">↻ Refresh</button></div>
+  <section class="board" aria-live="polite">
+    <div class="board-head"><span id="mainLabel">Destination</span><span style="text-align:right">Platform</span><span style="text-align:right" id="timeLabel">Departs</span></div>
+    <div id="rows"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+  </section>
+  <footer class="foot">Live predictions can change at short notice. Always check station displays before travelling. Data supplied by railinfo.uk, derived from Network Rail and National Rail Darwin open feeds; not affiliated with National Rail. <span id="auto">Auto-refreshes every 30 seconds.</span></footer>
+</main>
+<script>
+const API='https://api.railinfo.uk/boards/FKK/';
+let mode='departures', busy=false, timer;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function first(o,keys){for(const k of keys){if(o&&o[k]!==undefined&&o[k]!==null&&o[k]!=='')return o[k]}return ''}
+function listFrom(data){
+  if(Array.isArray(data))return data;
+  if(!data||typeof data!=='object')return [];
+  for(const k of ['services','trains','departures','arrivals','results','data','board','items'])if(Array.isArray(data[k]))return data[k];
+  for(const v of Object.values(data))if(Array.isArray(v))return v;
+  return [];
+}
+function clock(v){
+  if(!v)return '—';
+  if(typeof v==='number'){const d=new Date(v<1e12?v*1000:v);return isNaN(d)?String(v):d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}
+  const s=String(v);const m=s.match(/T(\d{2}):(\d{2})/);if(m)return m[1]+':'+m[2];
+  const t=s.match(/\b(\d{1,2}):(\d{2})\b/);return t?(t[1].padStart(2,'0')+':'+t[2]):s;
+}
+function render(items){
+  const host=$('rows');
+  if(!items.length){host.innerHTML='<div class="empty">No train services are currently listed for this board.</div>';return}
+  host.innerHTML=items.map(x=>{
+    const place=first(x,['destination','origin','stationName','locationName','to','from','name','serviceName'])||'Train service';
+    const scheduled=first(x,['scheduledTime','std','sta','departureTime','arrivalTime','time','scheduled','publicTime']);
+    const expected=first(x,['expectedTime','etd','eta','estimatedTime','realtime','actualTime'])||scheduled;
+    const plat=first(x,['platform','platformName','platformNumber'])||'—';
+    const cancel=!!first(x,['cancelled','isCancelled']) || /cancel/i.test(String(first(x,['status','statusText'])));
+    const lateMins=first(x,['delayMinutes','delay','lateness']);
+    const status=cancel?'Cancelled':(first(x,['status','statusText','performance'])||((expected&&scheduled&&clock(expected)!==clock(scheduled))?'Expected '+clock(expected):'On time'));
+    const bad=cancel?'bad':(/late|delay|cancel|disrupt/i.test(String(status))?'late':'');
+    const via=first(x,['via','callingAt','operator','operatorName','trainOperator']);
+    const sub=via?`<div class="via">${esc(Array.isArray(via)?via.join(' · '):via)}</div>`:'';
+    return `<article class="row"><div><div class="destination">${esc(place)}</div>${sub}<div class="status ${bad}">${esc(status)}${lateMins&&Number(lateMins)>0&&!cancel?' · '+esc(lateMins)+' min':''}</div></div><div class="platform">${esc(plat)}</div><div class="time">${esc(clock(expected))}</div></article>`;
+  }).join('');
+}
+async function load(){
+ if(busy)return;busy=true;$('refresh').textContent='Loading…';
+ try{
+   const res=await fetch(API+mode+'?limit=16',{headers:{'Accept':'application/json'},cache:'no-store'});
+   if(!res.ok)throw new Error(res.status===429?'The live feed is busy. Please try again shortly.':`Live feed returned ${res.status}.`);
+   const data=await res.json();const items=listFrom(data);
+   if(!items.length && data && (data.error||data.message))throw new Error(data.message||data.error);
+   render(items);
+   $('updated').textContent='Updated '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+ }catch(e){
+   $('rows').innerHTML=`<div class="message"><strong>Live board unavailable</strong>${esc(e.message||'Could not load train information.')}<br>Check your connection and try again.</div>`;
+   $('updated').textContent='Could not update · '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+ }finally{busy=false;$('refresh').textContent='↻ Refresh'}
+}
+function setMode(next){
+ mode=next;
+ $('departuresTab').classList.toggle('active',mode==='departures');
+ $('arrivalsTab').classList.toggle('active',mode==='arrivals');
+ $('departuresTab').setAttribute('aria-selected',String(mode==='departures'));
+ $('arrivalsTab').setAttribute('aria-selected',String(mode==='arrivals'));
+ $('mainLabel').textContent=mode==='departures'?'Destination':'Origin';
+ $('timeLabel').textContent=mode==='departures'?'Departs':'Arrives';
+ $('rows').innerHTML='<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
+ load();
+}
+$('departuresTab').addEventListener('click',()=>setMode('departures'));
+$('arrivalsTab').addEventListener('click',()=>setMode('arrivals'));
+$('refresh').addEventListener('click',load);
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+load();timer=setInterval(load,30000);
+</script>
+</body></html>
